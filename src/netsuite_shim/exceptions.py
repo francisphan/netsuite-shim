@@ -61,4 +61,5 @@ STATUS_EXCEPTION_MAP: dict[int, type[NetSuiteError]] = {
     500: ServerError,
     502: ServerError,
     503: ServerError,
+    504: ServerError,
 }

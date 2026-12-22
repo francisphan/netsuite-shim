@@ -35,6 +35,7 @@ class SuiteQLApi:
             params={"limit": limit, "offset": offset},
             json={"q": sql},
             extra_headers={"Prefer": "transient"},
+            retry_5xx=True,
         )
         return PaginatedResponse.model_validate(raw)
 
@@ -61,6 +62,7 @@ class SuiteQLApi:
             params={"limit": limit, "offset": offset},
             json={"q": sql},
             extra_headers={"Prefer": "transient"},
+            retry_5xx=True,
         )
         return PaginatedResponse.model_validate(raw)
 

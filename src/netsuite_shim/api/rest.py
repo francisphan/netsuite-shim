@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, AsyncIterator, Iterator
+from urllib.parse import quote
 
 from .._pagination import (
     AsyncPageIterator,
@@ -29,6 +30,10 @@ class RestApi:
         if record_id is not None:
             path = f"{path}/{record_id}"
         return path
+
+    def _external_id_path(self, record_type: str, external_id: str) -> str:
+        # Without the eid: prefix NetSuite reads the segment as an internal ID.
+        return self._record_path(record_type, f"eid:{quote(external_id, safe='')}")
 
     # ---- Sync ----
 
@@ -65,7 +70,7 @@ class RestApi:
         self, record_type: str, body: dict[str, Any], *, external_id: str
     ) -> dict[str, Any]:
         return self._client._request_sync(
-            "PUT", self._record_path(record_type, external_id), json=body
+            "PUT", self._external_id_path(record_type, external_id), json=body
         )
 
     def delete(self, record_type: str, record_id: str | int) -> None:
@@ -140,7 +145,7 @@ class RestApi:
         self, record_type: str, body: dict[str, Any], *, external_id: str
     ) -> dict[str, Any]:
         return await self._client._request_async(
-            "PUT", self._record_path(record_type, external_id), json=body
+            "PUT", self._external_id_path(record_type, external_id), json=body
         )
 
     async def adelete(self, record_type: str, record_id: str | int) -> None:
