@@ -19,6 +19,26 @@ BASE_URL = "https://123456.suitetalk.api.netsuite.com"
 
 
 class TestNetSuiteConfig:
+    def test_ignores_other_variables_in_env_file(self, tmp_path, monkeypatch):
+        (tmp_path / ".env").write_text("SLACK_TOKEN=unrelated\nNETSUITE_TIMEOUT=12\n")
+        monkeypatch.chdir(tmp_path)
+        config = NetSuiteConfig(
+            account_id="123456",
+            tba=TBAConfig(
+                consumer_key="ck", consumer_secret="cs", token_key="tk", token_secret="ts"
+            ),
+        )
+        assert config.timeout == 12
+
+    @pytest.mark.parametrize("kwargs", [{}, {"account_id": "1"}])
+    def test_errors_do_not_print_other_variables_in_env_file(self, kwargs, tmp_path, monkeypatch):
+        (tmp_path / ".env").write_text("SLACK_TOKEN=xyzzy\n")
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(ValueError) as exc_info:
+            NetSuiteConfig(**kwargs)
+        assert "xyzzy" not in str(exc_info.value)
+        assert "xyzzy" not in repr(exc_info.value)
+
     def test_requires_auth(self):
         with pytest.raises(ValueError, match="Exactly one"):
             NetSuiteConfig(account_id="123456")
