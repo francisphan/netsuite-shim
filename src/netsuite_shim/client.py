@@ -100,9 +100,13 @@ class NetSuiteClient:
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
         extra_headers: dict[str, str] | None = None,
+        retry_5xx: bool = False,
     ) -> dict[str, Any]:
         headers = dict(extra_headers) if extra_headers else {}
         last_exc: NetSuiteError | None = None
+        # A 5xx (a gateway 502/504 especially) can follow a write that was applied, so
+        # only reads are sent again.  retry_5xx marks a POST that is really a read.
+        retry_5xx = retry_5xx or method == "GET"
 
         for attempt in range(self._config.max_retries + 1):
             response = self._sync.request(
@@ -110,7 +114,7 @@ class NetSuiteClient:
             )
             if response.status_code < 400:
                 if response.status_code == 204 or not response.content:
-                    return {}
+                    return self._empty_result(response)
                 return response.json()
 
             exc = self._build_exception(response)
@@ -124,7 +128,11 @@ class NetSuiteClient:
                 last_exc = exc
                 continue
 
-            if response.status_code >= 500 and attempt < self._config.max_retries:
+            if (
+                response.status_code >= 500
+                and retry_5xx
+                and attempt < self._config.max_retries
+            ):
                 wait = calculate_backoff(
                     attempt, None, self._config.retry_backoff_factor
                 )
@@ -144,9 +152,13 @@ class NetSuiteClient:
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
         extra_headers: dict[str, str] | None = None,
+        retry_5xx: bool = False,
     ) -> dict[str, Any]:
         headers = dict(extra_headers) if extra_headers else {}
         last_exc: NetSuiteError | None = None
+        # A 5xx (a gateway 502/504 especially) can follow a write that was applied, so
+        # only reads are sent again.  retry_5xx marks a POST that is really a read.
+        retry_5xx = retry_5xx or method == "GET"
 
         for attempt in range(self._config.max_retries + 1):
             response = await self._async.request(
@@ -154,7 +166,7 @@ class NetSuiteClient:
             )
             if response.status_code < 400:
                 if response.status_code == 204 or not response.content:
-                    return {}
+                    return self._empty_result(response)
                 return response.json()
 
             exc = self._build_exception(response)
@@ -168,7 +180,11 @@ class NetSuiteClient:
                 last_exc = exc
                 continue
 
-            if response.status_code >= 500 and attempt < self._config.max_retries:
+            if (
+                response.status_code >= 500
+                and retry_5xx
+                and attempt < self._config.max_retries
+            ):
                 wait = calculate_backoff(
                     attempt, None, self._config.retry_backoff_factor
                 )
@@ -180,22 +196,30 @@ class NetSuiteClient:
 
         raise last_exc or NetSuiteError("Max retries exceeded")
 
+    @staticmethod
+    def _empty_result(response: httpx.Response) -> dict[str, Any]:
+        """NetSuite answers a write with 204 and the record's URL in ``Location``."""
+        location = response.headers.get("Location")
+        if response.status_code != 204 or not location:
+            return {}
+        return {"id": location.rstrip("/").rsplit("/", 1)[-1], "location": location}
+
     # ------------------------------------------------------------------
     # Error parsing
     # ------------------------------------------------------------------
 
     @staticmethod
     def _build_exception(response: httpx.Response) -> NetSuiteError:
+        exc_class = STATUS_EXCEPTION_MAP.get(response.status_code, NetSuiteError)
         try:
             body = response.json()
             error_resp = NetSuiteErrorResponse.model_validate(body)
         except Exception:
-            return NetSuiteError(
+            return exc_class(
                 f"HTTP {response.status_code}",
                 status=response.status_code,
             )
 
-        exc_class = STATUS_EXCEPTION_MAP.get(response.status_code, NetSuiteError)
         kwargs: dict[str, Any] = {
             "status": error_resp.status or response.status_code,
             "error_code": error_resp.error_code,

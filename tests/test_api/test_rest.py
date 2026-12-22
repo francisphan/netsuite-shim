@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import pytest
 import respx
 from httpx import Response
 
 from netsuite_shim import NetSuiteClient, NetSuiteConfig, TBAConfig
 
 BASE_URL = "https://123456.suitetalk.api.netsuite.com"
+CREATED_URL = f"{BASE_URL}/services/rest/record/v1/customer/99"
 
 
 def _make_client() -> NetSuiteClient:
@@ -46,11 +48,39 @@ class TestRestCreate:
     def test_create_record(self):
         with respx.mock(base_url=BASE_URL) as mock:
             mock.post("/services/rest/record/v1/customer").mock(
-                return_value=Response(200, json={"id": 99})
+                return_value=Response(204, headers={"Location": CREATED_URL})
             )
             client = _make_client()
             result = client.rest.create("customer", {"companyName": "NewCo"})
-            assert result["id"] == 99
+            assert result == {"id": "99", "location": CREATED_URL}
+
+    async def test_acreate_record(self):
+        with respx.mock(base_url=BASE_URL) as mock:
+            mock.post("/services/rest/record/v1/customer").mock(
+                return_value=Response(204, headers={"Location": CREATED_URL})
+            )
+            async with _make_client() as client:
+                result = await client.rest.acreate("customer", {"companyName": "NewCo"})
+            assert result == {"id": "99", "location": CREATED_URL}
+
+
+class TestRestUpsert:
+    @pytest.mark.parametrize(
+        ("external_id", "segment"),
+        [("12345", b"eid:12345"), ("CID001", b"eid:CID001"), ("a/b c", b"eid:a%2Fb%20c")],
+    )
+    async def test_addresses_record_by_external_id(self, external_id, segment):
+        with respx.mock(base_url=BASE_URL) as mock:
+            route = mock.put(path__startswith="/services/rest/record/v1/customer/").mock(
+                return_value=Response(204)
+            )
+            async with _make_client() as client:
+                body = {"companyName": "Acme"}
+                assert client.rest.upsert("customer", body, external_id=external_id) == {}
+                await client.rest.aupsert("customer", body, external_id=external_id)
+            assert [c.request.url.raw_path for c in route.calls] == [
+                b"/services/rest/record/v1/customer/" + segment
+            ] * 2
 
 
 class TestRestUpdate:
